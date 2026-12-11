@@ -319,15 +319,25 @@ def sh_excel(dfs, sheet_names, file_name, **kwargs):
     print(f"Excel file '{file_name}' saved successfully!")
     
 def read_me():
+    """Print the full documentation of the library (the packaged README.md)."""
+    # Look next to this module, so it works from any working directory and
+    # after a pip install, not only from the repository root
+    path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "README.md")
     try:
-        with open("README.md", "r", encoding="utf-8") as file:
+        with open(path, "r", encoding="utf-8") as file:
             content = file.read()
-        fixed_content = content.replace('\u00A0', ' ').replace('*','')
-        print(fixed_content)
     except FileNotFoundError:
-        print("README.md file not found.")
+        print(f"README.md not found at {path}.")
+        return
     except Exception as e:
         print(f"Error reading README.md: {e}")
+        return
+
+    # Make the Markdown easier to read in a console
+    fixed_content = (content.replace('\u00A0', ' ')
+                            .replace('**', '')
+                            .replace('`', ''))
+    print(fixed_content)
 
 def similarity(a, b):
 
