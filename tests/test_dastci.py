@@ -132,6 +132,103 @@ def test_read_txt_complex_unnamed_and_empty_columns(temp_directory):
     assert 'a1' in df['Test 1'].values
     assert 'b1' in df['ValidCol'].values
 
+def _write_spool(temp_directory, lines, name="spool.txt", encoding="utf-8"):
+    path = os.path.join(temp_directory, name)
+    with open(path, "w", encoding=encoding, newline="") as f:
+        f.write("\r\n".join(lines))
+    return path
+
+SPOOL_LINES = [
+    "Report title line",
+    "",
+    "Material\tText\tQty\tAmount",
+    "M001\tWidget\t5\t10.5",
+    "M002\tBolt\twith tab\t3\t2.0",   # tab inside the Text field -> 5 fields
+    "M003\tNut\t7\t1.0\t\t",          # trailing tabs only
+    "-----------------",
+    "Material\tText\tQty\tAmount",      # repeated page header
+    "M004\tScrew\t1\t9.9",
+]
+
+def test_read_txt_extra_field_merged(temp_directory):
+    """A line with one field too many no longer raises; the extra is merged into merge_into."""
+    path = _write_spool(temp_directory, SPOOL_LINES)
+    with pytest.warns(UserWarning, match="1 line"):
+        df = read_txt(path, rows=2, merge_into="Text")
+
+    assert list(df.columns) == ["Material", "Text", "Qty", "Amount"]
+    assert list(df["Material"]) == ["M001", "M002", "M003", "M004"]
+    assert df.loc[df["Material"] == "M002", "Text"].iloc[0] == "Bolt with tab"
+    assert df.loc[df["Material"] == "M002", "Qty"].iloc[0] == 3
+    assert len(df.attrs["bad_lines"]) == 1
+
+def test_read_txt_headers_separators_removed_and_numeric(temp_directory):
+    """Repeated headers and separator lines are dropped and numbers come back numeric."""
+    path = _write_spool(temp_directory, SPOOL_LINES)
+    with pytest.warns(UserWarning):
+        df = read_txt(path, rows=2, merge_into="Text")
+
+    assert not (df["Material"] == "Material").any()
+    assert not df["Material"].astype(str).str.startswith("---").any()
+    assert pd.api.types.is_numeric_dtype(df["Qty"])
+    assert pd.api.types.is_numeric_dtype(df["Amount"])
+
+def test_read_txt_trailing_tabs_only_no_warning(temp_directory):
+    """Extra empty fields at the end of a line are silently ignored."""
+    import warnings as _w
+    path = _write_spool(temp_directory, ["A\tB", "1\t2\t\t", "3\t4"])
+    with _w.catch_warnings():
+        _w.simplefilter("error")
+        df = read_txt(path)
+    assert list(df.columns) == ["A", "B"]
+    assert len(df) == 2
+    assert df.attrs["bad_lines"] == []
+
+def test_read_txt_on_extra_modes(temp_directory):
+    """truncate, drop and error options behave as documented."""
+    path = _write_spool(temp_directory, SPOOL_LINES)
+
+    with pytest.warns(UserWarning):
+        df = read_txt(path, rows=2, on_extra="truncate")
+    assert df.loc[df["Material"] == "M002", "Text"].iloc[0] == "Bolt"
+
+    with pytest.warns(UserWarning):
+        df = read_txt(path, rows=2, on_extra="drop")
+    assert "M002" not in df["Material"].values
+    assert len(df) == 3
+
+    with pytest.raises(pd.errors.ParserError):
+        read_txt(path, rows=2, on_extra="error")
+
+    with pytest.raises(ValueError):
+        read_txt(path, rows=2, on_extra="nonsense")
+
+def test_read_txt_merge_into_unknown_column(temp_directory):
+    path = _write_spool(temp_directory, SPOOL_LINES)
+    with pytest.raises(ValueError, match="not found in header"):
+        read_txt(path, rows=2, merge_into="DoesNotExist")
+
+def test_read_txt_cp1252_and_bom(temp_directory):
+    """Windows-1252 files and UTF-8 files with a BOM are both decoded correctly."""
+    cp_path = _write_spool(temp_directory, ["Col1\tCol2", "Café\t€5", "foo\tbar"],
+                           name="cp1252.txt", encoding="cp1252")
+    df = read_txt(cp_path)
+    assert "Café" in df["Col1"].values
+    assert "€5" in df["Col2"].values
+
+    bom_path = _write_spool(temp_directory, ["Col1\tCol2", "x\ty"],
+                            name="bom.txt", encoding="utf-8-sig")
+    df = read_txt(bom_path)
+    assert list(df.columns) == ["Col1", "Col2"]
+
+def test_decode_helper_not_exposed():
+    """The encoding helper is internal and must not be reachable from the library."""
+    import datsci
+    import datsci.datsci as module
+    for name in ("decode", "_decode"):
+        assert not hasattr(module, name)
+        assert not hasattr(datsci, name)
+
 # ===========================
 # TEST FOR LEADING/TRAILING SPACES IN COLUMN NAMES
 # ===========================
