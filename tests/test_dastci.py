@@ -239,6 +239,30 @@ def test_print_readme():
 
     read_me()
 
+def test_read_me_prints_all_functions(capsys, tmp_path, monkeypatch):
+    """read_me prints the full docs from any working directory and documents every public function."""
+    import inspect
+    import datsci.datsci as module
+
+    monkeypatch.chdir(tmp_path)  # README.md must not be looked up in the working directory
+    read_me()
+    out = capsys.readouterr().out
+
+    assert "not found" not in out
+    public = [name for name, obj in inspect.getmembers(module, inspect.isfunction)
+              if obj.__module__ == module.__name__ and not name.startswith("_")]
+    assert public
+    for name in public:
+        assert f"{name}(" in out, f"{name} is not documented in datsci/README.md"
+    assert "merge_into" in out and "on_extra" in out
+
+def test_packaged_readme_matches_root_readme():
+    """The README shipped with the package and the repository README stay identical."""
+    root = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
+    with open(os.path.join(root, "README.md"), encoding="utf-8") as f1, \
+         open(os.path.join(root, "datsci", "README.md"), encoding="utf-8") as f2:
+        assert f1.read() == f2.read()
+
 # ===========================
 # TESTS FOR similarity
 # ===========================
